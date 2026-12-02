@@ -6,7 +6,7 @@ CrownOps 팀 전용 통합 **일정·습관·타임테이블·팀 스니펫** �
 
 - Google Calendar를 일정의 진실 공급원으로 사용 (읽기/쓰기 동기화, 캘린더 자체 알림은 끔)
 - 습관 등록·체크·연속기록(streak)·월간 완료율
-- GCS Pulse API 연동 데일리 스니펫 + 깃허브식 잔디 히트맵 + 팀 헬스체크
+- 데일리 스니펫(자체 저장, AI 제안·채점) + 깃허브식 잔디 히트맵 + 팀 헬스체크
 - 일일 LLM 토큰 사용량(GCS Pulse 쿼터 + 수동 입력)
 - 자체 VAPID 웹 푸시(PC/모바일), 설치형 PWA
 - 홈 대시보드(위젯) + 오늘/이번 주 할 일(To-Do)
@@ -79,9 +79,9 @@ npm run dev                    # http://localhost:3000
 - `DATABASE_URL` — 예: `postgresql+psycopg://dayfit:dayfit@localhost:5432/dayfit`
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` — [docs/Google_Calendar_연동_가이드.md](docs/Google_Calendar_연동_가이드.md) 참고
 - `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` — 웹 푸시 키 (`web-push generate-vapid-keys`)
-- `GCS_PULSE_BASE_URL`, `GCS_PULSE_TEAM_ID` — GCS Pulse 팀 스코프
+- `GCS_PULSE_BASE_URL`, `GCS_PULSE_TEAM_ID` — GCS Pulse (회의실 예약·토큰 쿼터)
 - `ANTHROPIC_API_KEY` — (선택) Claude 연동. 모델은 `ANTHROPIC_MODEL`(기본 `claude-opus-5`).
-  - GCS Pulse의 AI 제안·채점이 실패하면 자체 Claude 호출로 **폴백**한다. 비워 두면 폴백 없이 지금까지와 동일.
+  - 스니펫 AI 제안·채점에 쓴다. 비워 두면 AI 기능만 꺼지고 작성·조회는 그대로 된다.
   - 이메일 페이지의 **AI 요약·할 일 추출**은 상류 경로가 없어 이 키가 있어야만 동작한다.
 
 > ⚠️ `.env`, VAPID 개인키 등 비밀정보는 커밋하지 않는다 (`.gitignore` 적용됨).

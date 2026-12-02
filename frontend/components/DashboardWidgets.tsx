@@ -127,7 +127,7 @@ export function SnippetWidget({ data }: WidgetProps) {
       {data === null ? (
         <Spinner className="h-5 w-5" />
       ) : failedIn(data, "snippet") ? (
-        <p className="text-sm text-text-tertiary">GCS Pulse 연동이 필요합니다.</p>
+        <p className="text-sm text-text-tertiary">스니펫을 불러오지 못했습니다.</p>
       ) : latest === null ? (
         <p className="text-sm text-warning">작성된 스니펫이 없어요.</p>
       ) : (

@@ -45,10 +45,10 @@ def sections(monkeypatch):
         dashboard_api.calendar_api, "load_events", lambda db, user, s, e, *a: _resolve("events")
     )
     monkeypatch.setattr(
-        dashboard_api.snippets_api, "load_latest_snippet", lambda user: _resolve("latest_snippet")
+        dashboard_api.snippets_api, "load_latest_snippet", lambda db, user: _resolve("latest_snippet")
     )
     monkeypatch.setattr(
-        dashboard_api.snippets_api, "load_team_health", lambda user, *a: _resolve("team_health")
+        dashboard_api.snippets_api, "load_team_health", lambda db, user, *a: _resolve("team_health")
     )
     monkeypatch.setattr(
         dashboard_api.rooms_api, "load_day_reservations", lambda user, day: _resolve("rooms")
@@ -97,7 +97,7 @@ def test_returns_every_section_in_one_request(client, db, sections, member):
 def test_one_failing_section_does_not_sink_the_rest(client, db, sections, member):
     db.add(Team(team_id=member.team_id, vision="비전", mission="미션"))
     db.commit()
-    sections["latest_snippet"] = GcsPulseError(400, "GCS Pulse API 토큰이 등록되어 있지 않습니다")
+    sections["latest_snippet"] = RuntimeError("db down")
 
     body = _get(client)
 

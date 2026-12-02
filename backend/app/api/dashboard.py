@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
 # 외부 API를 치는 구역 수만큼. 로컬 DB 구역은 요청 스레드에서 그냥 처리한다.
-_WORKERS = 4
+_WORKERS = 2
 
 
 def _section(name: str, call, failed: list[str], default):
@@ -116,14 +116,6 @@ def get_dashboard(
         return [EventOut.model_validate(row) for row in rows]
 
     @_with_own_session
-    def _latest_snippet(worker_db: Session, worker_user: User):
-        return snippets_api.load_latest_snippet(worker_user)
-
-    @_with_own_session
-    def _team_health(worker_db: Session, worker_user: User):
-        return snippets_api.load_team_health(worker_user)
-
-    @_with_own_session
     def _rooms(worker_db: Session, worker_user: User):
         return [
             MeetingRoomReservationWithRoomOut.model_validate(item)
@@ -133,8 +125,6 @@ def get_dashboard(
     with ThreadPoolExecutor(max_workers=_WORKERS) as pool:
         pending = {
             "events": pool.submit(_events, user_id),
-            "snippet": pool.submit(_latest_snippet, user_id),
-            "team_health": pool.submit(_team_health, user_id),
             "rooms": pool.submit(_rooms, user_id),
         }
 
@@ -142,10 +132,14 @@ def get_dashboard(
         vision = _section("vision", _vision, failed, None)
         habits = _section("habits", _habits, failed, [])
         habit_logs = _section("habits", _habit_logs, failed, [])
+        latest_snippet = _section(
+            "snippet", lambda: snippets_api.load_latest_snippet(db, user), failed, None
+        )
+        team_health = _section(
+            "team_health", lambda: snippets_api.load_team_health(db, user), failed, []
+        )
 
         events = _section("events", pending["events"].result, failed, [])
-        latest_snippet = _section("snippet", pending["snippet"].result, failed, None)
-        team_health = _section("team_health", pending["team_health"].result, failed, [])
         rooms = _section("rooms", pending["rooms"].result, failed, [])
 
     return DashboardOut(

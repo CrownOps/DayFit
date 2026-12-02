@@ -17,8 +17,6 @@ def calls(monkeypatch):
             return httpx.Response(200, json=[{"id": 1, "name": "A"}])
         if method == "GET" and url.endswith("/reservations"):
             return httpx.Response(200, json=[{"id": 9}])
-        if method == "GET":
-            return httpx.Response(200, json={"items": [{"id": len(log)}]})
         if method == "DELETE":
             return httpx.Response(204)
         return httpx.Response(200, json={"id": 1})
@@ -37,30 +35,24 @@ def test_repeat_reads_hit_upstream_once(calls):
     gcs.list_meeting_rooms(user)
     gcs.list_room_reservations(user, 1, "2026-11-13")
     gcs.list_room_reservations(user, 1, "2026-11-13")
-    gcs.list_daily_snippets(user, scope="own", limit=1)
-    gcs.list_daily_snippets(user, scope="own", limit=1)
-    assert len(calls) == 3
+    assert len(calls) == 2
 
 
 def test_cache_is_per_user_and_per_params(calls):
-    gcs.list_daily_snippets(_user(1), scope="own", limit=1)
-    gcs.list_daily_snippets(_user(2), scope="own", limit=1)
-    gcs.list_daily_snippets(_user(1), scope="team", limit=1)
+    gcs.list_room_reservations(_user(1), 1, "2026-11-13")
+    gcs.list_room_reservations(_user(2), 1, "2026-11-13")
+    gcs.list_room_reservations(_user(1), 2, "2026-11-13")
     assert len(calls) == 3
 
 
 def test_own_writes_invalidate(calls):
     user = _user()
-    gcs.list_daily_snippets(user, scope="own", limit=1)
-    gcs.create_daily_snippet(user, "오늘")
-    gcs.list_daily_snippets(user, scope="own", limit=1)
-
     gcs.list_room_reservations(user, 1, "2026-11-13")
     gcs.cancel_room_reservation(user, 9)
     gcs.list_room_reservations(user, 1, "2026-11-13")
 
     gets = [c for c in calls if c[0] == "GET"]
-    assert len(gets) == 4
+    assert len(gets) == 2
 
 
 def test_callers_cannot_mutate_the_cached_copy(calls):
