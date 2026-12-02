@@ -20,7 +20,8 @@ class TeamIn(BaseModel):
 
 class OnboardingIn(BaseModel):
     team_id: str
-    api_token: str
+    # 회의실 예약용. 없어도 가입을 마칠 수 있다.
+    api_token: str = ""
 
 
 @router.put("/me/gcs-pulse-token", status_code=204)
@@ -44,9 +45,10 @@ def set_team(payload: TeamIn, user: User = Depends(get_current_user), db: Sessio
 
 @router.post("/me/onboarding", status_code=204)
 def complete_onboarding(payload: OnboardingIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Set team code + personal GCS Pulse API token in one step (post-signup onboarding)."""
+    """Set team code (and optionally a GCS Pulse API token) in one step (post-signup onboarding)."""
     user.team_id = payload.team_id.strip()
-    user.gcs_pulse_api_token_encrypted = encrypt_secret(payload.api_token.strip())
+    if payload.api_token.strip():
+        user.gcs_pulse_api_token_encrypted = encrypt_secret(payload.api_token.strip())
     db.add(user)
     db.commit()
 
@@ -56,5 +58,5 @@ def onboarding_status(user: User = Depends(get_current_user)):
     return {
         "team_id": user.team_id,
         "gcs_connected": bool(user.gcs_pulse_api_token_encrypted),
-        "completed": bool(user.gcs_pulse_api_token_encrypted and user.team_id),
+        "completed": bool(user.team_id),
     }

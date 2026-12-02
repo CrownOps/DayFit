@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth";
-import { apiTokensApi, calendarApi, gmailApi, integrationsApi, pushApi, teamSpaceApi, usersApi } from "@/lib/resources";
+import { apiTokensApi, calendarApi, gmailApi, integrationsApi, pushApi, snippetsApi, teamSpaceApi, usersApi } from "@/lib/resources";
 import type { ApiTokenCreated, ApiTokenRow, MyGoogleIntegration, PushSubscriptionRow, TeamEditPolicy, TeamPermissions } from "@/lib/types";
 import Link from "next/link";
 import { API_BASE, ApiError } from "@/lib/api";
@@ -559,6 +559,7 @@ function GcsPulseSection() {
   const [status, setStatus] = useState<boolean | null>(null);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -583,11 +584,24 @@ function GcsPulseSection() {
     }
   }
 
+  async function importSnippets() {
+    setImporting(true);
+    setMsg(null);
+    try {
+      const res = await snippetsApi.importPulse();
+      setMsg(`스니펫 ${res.imported}건을 가져왔습니다. (이미 있던 날 ${res.skipped}건은 건너뜀)`);
+    } catch (err) {
+      setMsg(err instanceof ApiError ? err.message : "가져오기에 실패했습니다");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   return (
     <Card className="space-y-3">
       <h2 className="text-sm font-semibold text-text-primary">GCS Pulse API 토큰</h2>
       <p className="text-xs text-text-tertiary">
-        데일리 스니펫과 토큰 쿼터 조회에 필요합니다. GCS Pulse 계정 설정에서 발급받은 토큰을 입력하세요.
+        회의실 예약과 토큰 쿼터 조회에 필요합니다. GCS Pulse 계정 설정에서 발급받은 토큰을 입력하세요.
         {status !== null && (
           <span className={status ? "text-success" : "text-warning"}> · {status ? "등록됨" : "미등록"}</span>
         )}
@@ -603,6 +617,16 @@ function GcsPulseSection() {
           저장
         </Button>
       </div>
+      {status && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-text-tertiary">
+            GCS Pulse에 쓴 예전 스니펫을 DayFit으로 복사합니다. 여러 번 눌러도 중복되지 않습니다.
+          </p>
+          <Button variant="secondary" onClick={importSnippets} disabled={importing}>
+            {importing ? <Spinner className="h-4 w-4" /> : "예전 스니펫 가져오기"}
+          </Button>
+        </div>
+      )}
       {msg && <p className="text-sm text-text-secondary">{msg}</p>}
     </Card>
   );

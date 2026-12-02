@@ -1,7 +1,5 @@
 import copy
-import json
 import time
-from datetime import date
 from threading import Lock
 
 import httpx
@@ -19,12 +17,10 @@ class GcsPulseError(Exception):
 
 
 _DEFAULT_TIMEOUT = 15.0
-# The AI endpoints run an LLM upstream, so they get a much longer leash.
-_AI_TIMEOUT = 120.0
 
 # One pooled client for the whole process. Building a client per call meant a
 # fresh TCP + TLS handshake on every single request to GCS Pulse — paid again
-# for each snippet load, each meeting room, each token-quota check. Keeping the
+# for each meeting room, each token-quota check. Keeping the
 # connection pool alive removes that handshake from all but the first call.
 #
 # The Authorization header is deliberately NOT set on the client: the pool is
@@ -58,12 +54,11 @@ def close_client() -> None:
 # --- Short-lived read cache -------------------------------------------------
 # This server runs in us-central1 while GCS Pulse sits near Korea, so every
 # Pulse call is a trans-Pacific round trip — and the home dashboard makes
-# several per load (latest snippet, team health, room list, then each room's
-# reservations). Repeat views within a few seconds/minutes reuse the answer.
+# several per load (room list, then each room's reservations). Repeat views within a few seconds/minutes reuse the answer.
 # Writes made through DayFit drop the affected entries for that user, so their
 # own changes always show up immediately.
 _ROOMS_TTL = 600.0  # the room list itself practically never changes
-_READ_TTL = 30.0  # snippets and reservations: other people's edits lag ≤ 30s
+_READ_TTL = 30.0  # reservations: other people's edits lag ≤ 30s
 
 _cache: dict[tuple, tuple[float, object]] = {}
 _cache_lock = Lock()
@@ -121,56 +116,6 @@ def _request(
         raise GcsPulseError(502, f"GCS Pulse에 연결하지 못했습니다: {exc}") from exc
 
 
-def _decode_stream_text(raw: str) -> str:
-    """Flatten a server-sent-event body into plain text.
-
-    The AI endpoints (`/organize`, `/feedback`) can answer with an SSE stream
-    instead of JSON. Each ``data:`` line carries either a bare text chunk or a
-    small JSON object holding one; concatenating them rebuilds the answer.
-    """
-    parts: list[str] = []
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line.startswith("data:"):
-            continue
-        chunk = line[len("data:"):].strip()
-        if not chunk or chunk == "[DONE]":
-            continue
-        try:
-            payload = json.loads(chunk)
-        except ValueError:
-            parts.append(chunk)
-            continue
-        if isinstance(payload, str):
-            parts.append(payload)
-        elif isinstance(payload, dict):
-            for key in ("organized_content", "feedback", "content", "delta", "text"):
-                value = payload.get(key)
-                if isinstance(value, str):
-                    parts.append(value)
-                    break
-    return "".join(parts)
-
-
-def _ai_payload(resp: httpx.Response, field: str) -> tuple[str, str | None]:
-    """``(text, date)`` from an AI endpoint that may answer with JSON or SSE."""
-    try:
-        payload = resp.json()
-    except ValueError:
-        return _decode_stream_text(resp.text), None
-
-    if not isinstance(payload, dict):
-        return "", None
-    value = payload.get(field)
-    text = value if isinstance(value, str) else ""
-    if not text.strip():
-        # A JSON envelope whose field came back empty can still have the real
-        # answer streamed in the body.
-        text = _decode_stream_text(resp.text) or text
-    snippet_date = payload.get("date")
-    return text, snippet_date if isinstance(snippet_date, str) else None
-
-
 def _raise_for_status(resp: httpx.Response) -> None:
     if resp.status_code >= 400:
         # GCS Pulse is itself a FastAPI service, so its error bodies are
@@ -186,104 +131,22 @@ def _raise_for_status(resp: httpx.Response) -> None:
         raise GcsPulseError(resp.status_code, detail)
 
 
-def list_daily_snippets(
-    user: User,
-    scope: str = "own",
-    from_date: str | None = None,
-    to_date: str | None = None,
-    limit: int = 100,
-    offset: int = 0,
-) -> dict:
-    params = {"scope": scope, "limit": limit, "offset": offset}
-    if from_date:
-        params["from_date"] = from_date
-    if to_date:
-        params["to_date"] = to_date
+def list_all_own_snippets(user: User) -> list[dict]:
+    """Every snippet the user wrote on GCS Pulse, for the one-off import.
 
-    def fetch():
+    Pages until nothing new comes back rather than trusting the page size: the
+    server may cap `limit`. An explicit start date is needed because Pulse
+    defaults to the last 30 days.
+    """
+    found: dict[int, dict] = {}
+    while True:
+        params = {"scope": "own", "from_date": "2000-01-01", "limit": 200, "offset": len(found)}
         resp = _request(user, "GET", "/daily-snippets", params=params)
         _raise_for_status(resp)
-        return resp.json()
-
-    key = (user.id, "snippets", tuple(sorted(params.items())))
-    return _cached(key, _READ_TTL, fetch)
-
-
-def get_daily_snippet(user: User, snippet_id: int) -> dict:
-    resp = _request(user, "GET", f"/daily-snippets/{snippet_id}")
-    _raise_for_status(resp)
-    return resp.json()
-
-
-def create_daily_snippet(user: User, content: str) -> dict:
-    resp = _request(user, "POST", "/daily-snippets", json={"content": content})
-    _invalidate(user, "snippets")
-    _raise_for_status(resp)
-    return resp.json()
-
-
-def update_daily_snippet(user: User, snippet_id: int, content: str) -> dict:
-    resp = _request(user, "PUT", f"/daily-snippets/{snippet_id}", json={"content": content})
-    _invalidate(user, "snippets")
-    _raise_for_status(resp)
-    return resp.json()
-
-
-def delete_daily_snippet(user: User, snippet_id: int) -> None:
-    resp = _request(user, "DELETE", f"/daily-snippets/{snippet_id}")
-    _invalidate(user, "snippets")
-    _raise_for_status(resp)
-
-
-def organize_daily_snippet(user: User, content: str) -> dict:
-    """AI 제안: reorganize/improve a draft snippet. Returns {date, organized_content}.
-
-    ``stream=false`` is explicit: the upstream endpoint can answer with an SSE
-    stream, whose body is not JSON. The response is parsed defensively either
-    way (see ``_ai_payload``), and an empty answer is reported as an error
-    rather than surfacing in the UI as a blank 제안 panel.
-
-    The GCS Pulse side runs an LLM, so allow a generous timeout.
-    """
-    resp = _request(
-        user,
-        "POST",
-        "/daily-snippets/organize",
-        timeout=_AI_TIMEOUT,
-        params={"stream": "false"},
-        json={"content": content},
-    )
-    _raise_for_status(resp)
-    organized, snippet_date = _ai_payload(resp, "organized_content")
-
-    if not organized.strip():
-        raise GcsPulseError(502, "AI가 정리한 내용을 받지 못했습니다. 잠시 후 다시 시도해 주세요.")
-    return {"date": snippet_date or date.today().isoformat(), "organized_content": organized}
-
-
-def generate_daily_snippet_feedback(user: User) -> dict:
-    """AI 채점: grade today's saved snippet. Returns {date, feedback}.
-
-    Operates on the user's already-saved snippet for today (no body), so the
-    caller must have created/updated today's snippet first.
-    """
-    resp = _request(
-        user, "GET", "/daily-snippets/feedback", timeout=_AI_TIMEOUT, params={"stream": "false"}
-    )
-    _raise_for_status(resp)
-    feedback, snippet_date = _ai_payload(resp, "feedback")
-
-    if not feedback.strip():
-        raise GcsPulseError(502, "AI 채점 결과를 받지 못했습니다. 잠시 후 다시 시도해 주세요.")
-    return {"date": snippet_date or date.today().isoformat(), "feedback": feedback}
-
-
-def create_comment(user: User, daily_snippet_id: int, content: str) -> dict:
-    resp = _request(
-        user, "POST", "/comments", json={"content": content, "daily_snippet_id": daily_snippet_id}
-    )
-    _raise_for_status(resp)
-    return resp.json()
+        fresh = {i["id"]: i for i in resp.json().get("items", []) if i["id"] not in found}
+        if not fresh:
+            return list(found.values())
+        found.update(fresh)
 
 
 def get_token_usage(user: User) -> dict:
@@ -323,7 +186,7 @@ def create_room_reservation(user: User, room_id: int, start_at: str, end_at: str
 
 
 def cancel_room_reservation(user: User, reservation_id: int) -> None:
-    # Like delete_daily_snippet, GCS Pulse's DELETE returns no body (204) — it
+    # GCS Pulse's DELETE returns no body (204) — it
     # used to be treated as returning JSON here, which raised an unhandled
     # JSON-decode error on every cancel and silently aborted the whole
     # request (including the loop in recurring_reservation_service.cancel_rule,

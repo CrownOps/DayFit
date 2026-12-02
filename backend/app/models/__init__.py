@@ -9,6 +9,7 @@ from app.models.recurring_reservation import (
     RecurringReservationOccurrence,
     RecurringRoomReservation,
 )
+from app.models.snippet import Snippet
 from app.models.task import Task
 from app.models.team import Team, TeamRule
 from app.models.token_usage import TokenUsageLog
@@ -28,6 +29,7 @@ __all__ = [
     "PushSubscription",
     "NotificationSchedule",
     "TokenUsageLog",
+    "Snippet",
     "Task",
     "Team",
     "TeamRule",

@@ -1,12 +1,7 @@
 """Claude 호출을 감싸는 얇은 레이어.
 
-DayFit의 AI 기능(스니펫 정리·채점)은 원래 GCS Pulse를 경유한다. 상류가 흔들리면
-그대로 먹통이 되므로, Pulse가 실패했을 때 자체적으로 Claude를 호출해 결과를
-만들어내는 폴백 경로를 둔다.
-
-API 키는 앱 공용(`ANTHROPIC_API_KEY`)이다. 키가 없으면 `is_configured()`가 False를
-돌려주고, 폴백은 조용히 비활성화된다(= 지금까지와 동일하게 Pulse 오류가 그대로
-사용자에게 전달된다).
+스니펫 정리·채점과 메일 요약에 쓴다. API 키는 앱 공용(`ANTHROPIC_API_KEY`)이고,
+없으면 `is_configured()`가 False다 — 호출부가 사용자에게 안내한다.
 """
 import json
 import logging
@@ -33,7 +28,7 @@ _client_lock = Lock()
 
 
 class LlmError(Exception):
-    """Claude 호출이 실패했을 때. 폴백 경로에서만 쓰이므로 호출부가 삼킨다."""
+    """Claude 호출이 실패했을 때. 메시지는 사용자에게 그대로 보여줄 수 있다."""
 
 
 def is_configured() -> bool:
@@ -167,12 +162,12 @@ def summarize_email(subject: str, sender: str, body: str) -> EmailBrief:
 
 
 def organize_snippet(content: str) -> str:
-    """AI 제안 폴백: 초안을 정리한 본문을 돌려준다."""
+    """AI 제안: 초안을 정리한 본문을 돌려준다."""
     return _complete(_ORGANIZE_SYSTEM, f"다음 스니펫 초안을 정리해줘:\n\n{content}")
 
 
 def grade_snippet(content: str) -> str:
-    """AI 채점 폴백: GCS Pulse와 같은 모양의 JSON 문자열을 돌려준다.
+    """AI 채점: 점수가 담긴 JSON 문자열을 돌려준다.
 
     `snippet_parser.extract_ai_score`가 `{"total_score": ...}`를 읽으므로, 그
     형태를 유지해야 점수가 UI에 그대로 표시된다.
