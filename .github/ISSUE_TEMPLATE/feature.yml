@@ -1,0 +1,93 @@
+name: "✨ Feature"
+description: "새로운 기능 추가"
+labels: ["feature"]
+body:
+  - type: textarea
+    attributes:
+      label: 📄 배경 및 목적
+      description: 이 기능이 왜 필요한지, 어떤 문제를 해결하는지 작성해 주세요.
+      placeholder: |
+        예) 현재 API마다 응답 형식이 달라 프론트에서 매번 분기 처리를 하고 있다.
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: 🎯 기능 설명
+      description: 구현할 기능이 무엇이고 어떻게 동작해야 하는지 작성해 주세요.
+      placeholder: |
+        예) 모든 API 응답을 { success, data, error } 형식으로 통일한다.
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: ✅ 완료 조건
+      description: 이 조건을 모두 만족하면 완료로 봅니다. 확인 가능한 형태로 작성해 주세요.
+      placeholder: |
+        - [ ] 성공 응답이 { success: true, data } 형식으로 반환된다
+        - [ ] 예외 발생 시 { success: false, error: { code, message } } 형식으로 반환된다
+    validations:
+      required: true
+
+  - type: dropdown
+    attributes:
+      label: 🧩 영향 범위
+      description: 작업이 영향을 주는 영역을 모두 선택해 주세요.
+      multiple: true
+      options:
+        - Frontend
+        - Backend
+        - DB
+        - Infra / 배포
+        - AI / 모델
+        - 문서
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: 📂 관련 파일·모듈
+      description: 수정하거나 참고해야 할 파일, 디렉터리, 모듈을 알고 있다면 적어 주세요.
+      placeholder: |
+        - src/common/response/
+        - src/exception/GlobalExceptionHandler.java
+
+  - type: textarea
+    attributes:
+      label: 🔌 API·데이터 스펙
+      description: 새로 만들거나 바뀌는 API, 요청/응답 형식, DB 스키마가 있다면 적어 주세요.
+      placeholder: |
+        - GET /api/v1/users/{id}
+        - Response: { success: true, data: { id, name } }
+
+  - type: textarea
+    attributes:
+      label: 🛠 작업할 내용
+      description: 할 일을 체크박스 형태로 최대한 세분화해 주세요.
+      placeholder: |
+        - [ ] ApiResponse 클래스 구현
+        - [ ] GlobalExceptionHandler 구현
+        - [ ] 기존 컨트롤러 응답 형식 교체
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: 🚫 제외 범위
+      description: 이번 이슈에서 하지 않을 것을 적어 주세요.
+      placeholder: |
+        - 프론트엔드 응답 처리 로직 수정은 별도 이슈로 진행
+
+  - type: textarea
+    attributes:
+      label: ⚠️ 제약 및 주의사항
+      description: 지켜야 할 규칙, 사용해야 하거나 쓰면 안 되는 라이브러리, 건드리면 안 되는 코드를 적어 주세요.
+      placeholder: |
+        - 기존 에러 코드 체계는 유지
+        - 외부 라이브러리 추가 없이 구현
+
+  - type: textarea
+    attributes:
+      label: 🙋🏻 참고 자료
+      description: 관련 문서, 레퍼런스, 이전 이슈·PR 링크가 있다면 작성해 주세요.
