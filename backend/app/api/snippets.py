@@ -15,15 +15,12 @@ from app.schemas.snippet import (
     SnippetAuthor,
     SnippetCreate,
     SnippetFeedbackOut,
-    SnippetImportOut,
     SnippetOrganizeOut,
     SnippetOut,
     SnippetUpdate,
     TeamHealthEntry,
 )
-from app.services import gcs_pulse_client as gcs
 from app.services import llm
-from app.services.gcs_pulse_client import GcsPulseError
 from app.services.notification_scheduler import APP_TIMEZONE
 from app.services.snippet_parser import extract_ai_score, extract_condition_score
 
@@ -162,44 +159,6 @@ def snippet_feedback_with_content(
 ):
     """AI 채점: grade the draft (the caller saves it first) and keep the score."""
     return _grade(db, user, payload.content)
-
-
-@router.post("/api/snippets/import-pulse", response_model=SnippetImportOut)
-def import_from_pulse(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Copy the user's own GCS Pulse history into DayFit.
-
-    Safe to repeat: days that already have a DayFit snippet are left alone, and
-    nothing on the GCS Pulse side changes.
-    """
-    try:
-        items = gcs.list_all_own_snippets(user)
-    except GcsPulseError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
-
-    taken = {row.date for row in db.query(Snippet.date).filter(Snippet.user_id == user.id).all()}
-    imported = 0
-    for item in items:
-        day = date.fromisoformat(item["date"][:10])
-        if day in taken:
-            continue
-        taken.add(day)
-        db.add(
-            Snippet(
-                user_id=user.id,
-                date=day,
-                content=item["content"],
-                feedback=item.get("feedback"),
-                created_at=datetime.fromisoformat(item["created_at"]),
-                updated_at=datetime.fromisoformat(item["updated_at"]),
-            )
-        )
-        imported += 1
-    try:
-        db.commit()
-    except IntegrityError:  # 두 번 눌렀거나 그 사이 오늘 스니펫을 저장한 경우
-        db.rollback()
-        raise HTTPException(status_code=409, detail="다른 저장과 겹쳤습니다. 다시 시도해 주세요.")
-    return SnippetImportOut(imported=imported, skipped=len(items) - imported)
 
 
 @router.put("/api/snippets/{snippet_id}", response_model=SnippetOut)

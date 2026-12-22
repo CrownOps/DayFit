@@ -16,7 +16,7 @@ def extract_condition_score(content: str) -> int | None:
 def extract_ai_score(feedback: str | None) -> int | None:
     """Pull the AI grading score (0–100) from a snippet's `feedback` payload.
 
-    GCS Pulse returns `feedback` as a JSON string like
+    `feedback` is stored as a JSON string like
     `{"total_score": 86, "scores": {...}}`. Missing/malformed feedback → None.
     """
     if not feedback:

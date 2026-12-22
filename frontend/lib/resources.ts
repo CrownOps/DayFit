@@ -111,9 +111,6 @@ export const snippetsApi = {
   remove: (id: number) => api<void>(`/api/snippets/${id}`, { method: "DELETE" }),
   heatmap: (year: number, month: number, scope: "own" | "team") =>
     api<HeatmapDay[]>("/api/snippets/heatmap", { query: { year, month, scope } }),
-  // 예전 GCS Pulse 기록을 DayFit으로 복사한다. 이미 있는 날은 건너뛴다.
-  importPulse: () =>
-    api<{ imported: number; skipped: number }>("/api/snippets/import-pulse", { method: "POST" }),
   // AI 제안: reorganize a draft (does not save).
   organize: (content: string) =>
     api<{ date: string; organized_content: string }>("/api/snippets/organize", {
