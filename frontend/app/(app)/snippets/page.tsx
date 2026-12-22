@@ -5,6 +5,7 @@ import { snippetsApi } from "@/lib/resources";
 import type { Snippet } from "@/lib/types";
 import { addDays, isoDate } from "@/lib/dates";
 import { ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { Button, Card, ErrorAlert, Spinner, Textarea } from "@/components/ui";
 import { Heatmap, aiScoreLevel, type HeatCell } from "@/components/Heatmap";
 import { SnippetTasks } from "@/components/SnippetTasks";
@@ -12,6 +13,7 @@ import { clsx } from "@/lib/clsx";
 import { SNIPPET_TEMPLATE } from "@/lib/snippetTemplate";
 
 export default function SnippetsPage() {
+  const { user } = useAuth();
   const [scope, setScope] = useState<"own" | "team">("own");
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const [loading, setLoading] = useState(true);
@@ -155,6 +157,27 @@ export default function SnippetsPage() {
       setError(err instanceof ApiError ? err.message : "저장에 실패했습니다");
     } finally {
       setSaving(false);
+    }
+  }
+
+  // 지난 기록 수정. 오늘 글은 위 작성 칸에서 고친다(작성 중인 초안을 덮어쓰지 않도록).
+  async function updateSnippet(id: number, content: string) {
+    await snippetsApi.update(id, content);
+    await load();
+  }
+
+  async function removeSnippet(snippet: Snippet) {
+    if (!confirm(`${snippet.date} 스니펫을 삭제할까요? 되돌릴 수 없습니다.`)) return;
+    setError(null);
+    try {
+      await snippetsApi.remove(snippet.id);
+      if (snippet.date === today) {
+        setFeedback(null);
+        setSuggestion(null);
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "삭제에 실패했습니다");
     }
   }
 
@@ -404,7 +427,15 @@ export default function SnippetsPage() {
           </Card>
         )}
         {recent.map((s) => (
-          <SnippetCard key={s.id} snippet={s} showAuthor={scope === "team"} />
+          <SnippetCard
+            key={s.id}
+            snippet={s}
+            showAuthor={scope === "team"}
+            mine={s.user_id === user?.id}
+            isToday={s.date === today}
+            onUpdate={updateSnippet}
+            onDelete={removeSnippet}
+          />
         ))}
       </section>
     </div>
@@ -493,38 +524,129 @@ function FeedbackPanel({
   );
 }
 
-function SnippetCard({ snippet, showAuthor }: { snippet: Snippet; showAuthor: boolean }) {
+function SnippetCard({
+  snippet,
+  showAuthor,
+  mine,
+  isToday,
+  onUpdate,
+  onDelete,
+}: {
+  snippet: Snippet;
+  showAuthor: boolean;
+  mine: boolean;
+  isToday: boolean;
+  onUpdate: (id: number, content: string) => Promise<void>;
+  onDelete: (snippet: Snippet) => Promise<void>;
+}) {
   const [expanded, setExpanded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(snippet.content);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   // Show the toggle only when the content is long enough to be clipped.
   const clipped = snippet.content.length > 160 || snippet.content.split("\n").length > 4;
 
+  async function save() {
+    setBusy(true);
+    setError(null);
+    try {
+      await onUpdate(snippet.id, text);
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "저장에 실패했습니다");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await onDelete(snippet);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Card className="space-y-1">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <div className="text-xs font-mono text-text-secondary">
           {snippet.date}
           {showAuthor && snippet.author ? ` · ${snippet.author.name}` : ""}
         </div>
-        {snippet.ai_score !== null && (
-          <span className="text-xs font-mono text-text-secondary">AI 점수 {snippet.ai_score}/100</span>
-        )}
+        <div className="flex items-center gap-3">
+          {snippet.ai_score !== null && (
+            <span className="text-xs font-mono text-text-secondary">AI 점수 {snippet.ai_score}/100</span>
+          )}
+          {mine && !editing && (
+            <>
+              {/* 오늘 글은 위 작성 칸에서 고친다. */}
+              {!isToday && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setText(snippet.content);
+                    setEditing(true);
+                  }}
+                  disabled={busy}
+                  className="text-xs text-accent hover:underline disabled:opacity-50"
+                >
+                  수정
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={remove}
+                disabled={busy}
+                className="text-xs text-danger hover:underline disabled:opacity-50"
+              >
+                삭제
+              </button>
+            </>
+          )}
+        </div>
       </div>
-      <p
-        className={clsx(
-          "text-sm text-text-primary whitespace-pre-wrap",
-          !expanded && clipped && "line-clamp-4"
-        )}
-      >
-        {snippet.content}
-      </p>
-      {clipped && (
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          className="text-xs text-accent hover:underline"
-        >
-          {expanded ? "접기" : "더보기"}
-        </button>
+      {editing ? (
+        <div className="space-y-2">
+          <Textarea
+            rows={10}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            aria-label={`${snippet.date} 스니펫 수정`}
+            className="font-mono text-xs leading-relaxed"
+          />
+          <ErrorAlert>{error}</ErrorAlert>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setEditing(false)} disabled={busy}>
+              취소
+            </Button>
+            <Button onClick={save} disabled={busy || !text.trim() || text === snippet.content}>
+              {busy ? <Spinner className="h-4 w-4 border-white/40 border-t-white" /> : "저장"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p
+            className={clsx(
+              "text-sm text-text-primary whitespace-pre-wrap",
+              !expanded && clipped && "line-clamp-4"
+            )}
+          >
+            {snippet.content}
+          </p>
+          {clipped && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="text-xs text-accent hover:underline"
+            >
+              {expanded ? "접기" : "더보기"}
+            </button>
+          )}
+        </>
       )}
     </Card>
   );
