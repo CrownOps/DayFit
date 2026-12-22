@@ -44,13 +44,6 @@ class SnippetFeedbackOut(BaseModel):
     feedback: str | None = None
 
 
-class SnippetImportOut(BaseModel):
-    """GCS Pulse 기록 가져오기 결과. skipped는 이미 DayFit에 있던 날."""
-
-    imported: int
-    skipped: int
-
-
 class HeatmapDay(BaseModel):
     date: date
     written: bool

@@ -1,13 +1,11 @@
-"""자체 스니펫: 저장·권한·팀 범위·AI 채점·GCS Pulse 가져오기."""
+"""자체 스니펫: 저장·권한·팀 범위·AI 채점."""
 import json
 from datetime import date, datetime, timedelta, timezone
 
-import httpx
 import pytest
 
 from app.api import snippets as api
 from app.models.snippet import Snippet
-from app.services.gcs_pulse_client import GcsPulseError
 
 TODAY = date(2026, 12, 2)
 GRADED = json.dumps({"total_score": 86})
@@ -165,49 +163,3 @@ def test_ai_errors_are_readable(client, member, claude, monkeypatch):
     assert client.post("/api/snippets/organize", json={"content": "x"}).status_code == 502
     monkeypatch.setattr(api.llm, "is_configured", lambda: False)
     assert client.post("/api/snippets/organize", json={"content": "x"}).status_code == 503
-
-
-# ---- 가져오기 ---------------------------------------------------------------
-
-
-def _pulse_item(n, day, **kwargs):
-    stamp = f"{day}T10:00:00Z"
-    return {"id": n, "date": day, "content": f"pulse {n}", "created_at": stamp, "updated_at": stamp, **kwargs}
-
-
-def test_import_copies_history_once_and_never_overwrites(client, db, member, write, monkeypatch):
-    write(member, date(2026, 11, 2), "DayFit에서 쓴 글")
-    items = [_pulse_item(1, "2026-11-01", feedback=GRADED), _pulse_item(2, "2026-11-02")]
-    monkeypatch.setattr(api.gcs, "list_all_own_snippets", lambda user: items)
-
-    assert client.post("/api/snippets/import-pulse").json() == {"imported": 1, "skipped": 1}
-    assert client.post("/api/snippets/import-pulse").json() == {"imported": 0, "skipped": 2}
-    body = client.get("/api/snippets").json()
-    assert [(s["content"], s["ai_score"]) for s in body] == [("DayFit에서 쓴 글", None), ("pulse 1", 86)]
-
-
-def test_import_without_a_token_explains_why(client, member):
-    response = client.post("/api/snippets/import-pulse")
-    assert response.status_code == 400
-    assert "토큰" in response.json()["detail"]
-
-
-def test_import_follows_every_page(monkeypatch):
-    rows = [_pulse_item(n, "2026-11-01") for n in range(5)]
-    offsets = []
-
-    def fake_request(user, method, url, params):
-        offsets.append(params["offset"])
-        return httpx.Response(200, json={"items": rows[params["offset"] : params["offset"] + 2]})
-
-    monkeypatch.setattr(api.gcs, "_request", fake_request)
-    assert len(api.gcs.list_all_own_snippets(None)) == 5
-    assert offsets == [0, 2, 4, 5]
-
-
-def test_import_failure_reports_the_upstream_error(client, member, monkeypatch):
-    def fail(user):
-        raise GcsPulseError(502, "연결 실패")
-
-    monkeypatch.setattr(api.gcs, "list_all_own_snippets", fail)
-    assert client.post("/api/snippets/import-pulse").status_code == 502

@@ -131,24 +131,6 @@ def _raise_for_status(resp: httpx.Response) -> None:
         raise GcsPulseError(resp.status_code, detail)
 
 
-def list_all_own_snippets(user: User) -> list[dict]:
-    """Every snippet the user wrote on GCS Pulse, for the one-off import.
-
-    Pages until nothing new comes back rather than trusting the page size: the
-    server may cap `limit`. An explicit start date is needed because Pulse
-    defaults to the last 30 days.
-    """
-    found: dict[int, dict] = {}
-    while True:
-        params = {"scope": "own", "from_date": "2000-01-01", "limit": 200, "offset": len(found)}
-        resp = _request(user, "GET", "/daily-snippets", params=params)
-        _raise_for_status(resp)
-        fresh = {i["id"]: i for i in resp.json().get("items", []) if i["id"] not in found}
-        if not fresh:
-            return list(found.values())
-        found.update(fresh)
-
-
 def get_token_usage(user: User) -> dict:
     resp = _request(user, "GET", "/users/me/token-usage")
     _raise_for_status(resp)
